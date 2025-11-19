@@ -53,6 +53,28 @@ func main() {
 	flag.CommandLine.Parse(os.Args[1:])
 	separator = *sep
 
+	// Get prefix from environment variable, default to "etcdkeeper"
+	prefix, exists := os.LookupEnv("ETCDKEEPER_PREFIX")
+	if !exists {
+		// Environment variable not set, use default
+		prefix = "etcdkeeper"
+	}
+	// Handle empty prefix (root path) - if explicitly set to empty or "/"
+	if prefix == "" || prefix == "/" {
+		prefix = ""
+	} else {
+		// Ensure prefix starts with / and doesn't end with /
+		if !strings.HasPrefix(prefix, "/") {
+			prefix = "/" + prefix
+		}
+		prefix = strings.TrimSuffix(prefix, "/")
+	}
+
+	// Helper function to build path with prefix
+	pathWithPrefix := func(path string) string {
+		return prefix + path
+	}
+
 	middleware := func(fns ...func(w http.ResponseWriter, r *http.Request)) func(w http.ResponseWriter, r *http.Request) {
 		return func(w http.ResponseWriter, r *http.Request) {
 			for _, fn := range fns {
@@ -61,24 +83,31 @@ func main() {
 		}
 	}
 
+	// API endpoint to get prefix
+	http.HandleFunc(pathWithPrefix("/api/prefix"), func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		b, _ := json.Marshal(map[string]string{"prefix": prefix})
+		io.WriteString(w, string(b))
+	})
+
 	// v2
 	//http.HandleFunc(*name, v2request)
-	http.HandleFunc("/v2/separator", middleware(nothing, getSeparator))
-	http.HandleFunc("/v2/connect", middleware(nothing, connectV2))
-	http.HandleFunc("/v2/put", middleware(nothing, putV2))
-	http.HandleFunc("/v2/get", middleware(nothing, getV2))
-	http.HandleFunc("/v2/delete", middleware(nothing, delV2))
+	http.HandleFunc(pathWithPrefix("/v2/separator"), middleware(nothing, getSeparator))
+	http.HandleFunc(pathWithPrefix("/v2/connect"), middleware(nothing, connectV2))
+	http.HandleFunc(pathWithPrefix("/v2/put"), middleware(nothing, putV2))
+	http.HandleFunc(pathWithPrefix("/v2/get"), middleware(nothing, getV2))
+	http.HandleFunc(pathWithPrefix("/v2/delete"), middleware(nothing, delV2))
 	// dirctory mode
-	http.HandleFunc("/v2/getpath", middleware(nothing, getPathV2))
+	http.HandleFunc(pathWithPrefix("/v2/getpath"), middleware(nothing, getPathV2))
 
 	// v3
-	http.HandleFunc("/v3/separator", middleware(nothing, getSeparator))
-	http.HandleFunc("/v3/connect", middleware(nothing, connect))
-	http.HandleFunc("/v3/put", middleware(nothing, put))
-	http.HandleFunc("/v3/get", middleware(nothing, get))
-	http.HandleFunc("/v3/delete", middleware(nothing, del))
+	http.HandleFunc(pathWithPrefix("/v3/separator"), middleware(nothing, getSeparator))
+	http.HandleFunc(pathWithPrefix("/v3/connect"), middleware(nothing, connect))
+	http.HandleFunc(pathWithPrefix("/v3/put"), middleware(nothing, put))
+	http.HandleFunc(pathWithPrefix("/v3/get"), middleware(nothing, get))
+	http.HandleFunc(pathWithPrefix("/v3/delete"), middleware(nothing, del))
 	// dirctory mode
-	http.HandleFunc("/v3/getpath", middleware(nothing, getPath))
+	http.HandleFunc(pathWithPrefix("/v3/getpath"), middleware(nothing, getPath))
 
 	wd, err := os.Executable()
 	if err != nil {
@@ -96,7 +125,8 @@ func main() {
 	})
 	//log.Println(http.Dir(rootPath + "/assets"))
 
-	http.Handle("/", http.FileServer(http.Dir(rootPath + "/assets"))) // view static directory
+	// Static file server with prefix
+	http.Handle(pathWithPrefix("/"), http.StripPrefix(prefix, http.FileServer(http.Dir(rootPath + "/assets"))))
 
 	log.Printf("listening on %s:%d\n", *host, *port)
 	err = http.ListenAndServe(*host + ":" + strconv.Itoa(*port), nil)

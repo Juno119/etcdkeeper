@@ -149,9 +149,76 @@
 		var timeout = 5000 // milliseconds
 		var separator = '';
 		var serverBase = '/v3';
+		var apiPrefix = ''; // Will be loaded from API
 		var etcdBase = Cookies.get('etcd-endpoint');
 		if(typeof(etcdBase) === 'undefined') {
 			etcdBase = '127.0.0.1:2379';
+		}
+
+		// Get prefix from current path first (for nginx subpath)
+		var path = window.location.pathname;
+		console.log('Current pathname:', path);
+		if (path && path !== '/') {
+			var parts = path.split('/').filter(function(p) { return p.length > 0; });
+			console.log('Path parts:', parts);
+			// Find the first part that is not v2, v3, api, or empty
+			// This should be the prefix (e.g., etcdkeeper)
+			// Also handle cases where prefix might appear multiple times
+			var foundPrefix = null;
+			for (var i = 0; i < parts.length; i++) {
+				if (parts[i] !== 'v2' && parts[i] !== 'v3' && parts[i] !== 'api' && parts[i] !== '') {
+					foundPrefix = parts[i];
+					break;
+				}
+			}
+			if (foundPrefix) {
+				apiPrefix = '/' + foundPrefix;
+				console.log('Inferred prefix from path:', apiPrefix);
+			}
+		}
+		
+		// Try to get prefix from API to confirm (optional)
+		// First try with inferred prefix, then try without prefix as fallback
+		var apiPrefixToTry = apiPrefix || '';
+		$.ajax({
+			type: 'GET',
+			timeout: 2000,
+			url: apiPrefixToTry + '/api/prefix',
+			async: false,
+			dataType: 'json',
+			success: function(data) {
+				if (data && data.prefix) {
+					apiPrefix = data.prefix;
+					console.log('Prefix from API:', apiPrefix);
+				}
+			},
+			error: function(err) {
+				// If API fails with inferred prefix, try without prefix
+				if (apiPrefix && apiPrefix !== '') {
+					$.ajax({
+						type: 'GET',
+						timeout: 1000,
+						url: '/api/prefix',
+						async: false,
+						dataType: 'json',
+						success: function(data) {
+							if (data && data.prefix) {
+								apiPrefix = data.prefix;
+								console.log('Prefix from API (root):', apiPrefix);
+							}
+						},
+						error: function(err2) {
+							console.log('API prefix fetch failed, using inferred prefix:', apiPrefix);
+						}
+					});
+				} else {
+					console.log('API prefix fetch failed, using empty prefix (root path)');
+				}
+			}
+		});
+		
+		if (!apiPrefix) {
+			console.log('No prefix found, using empty prefix (root path)');
 		}
 
         // version switch
@@ -194,11 +261,12 @@
         function setServerBase(ver) {
             if (ver === '3') {
                 $('#ver').html('v3');
-                serverBase = '/v3';
+                serverBase = (apiPrefix || '') + '/v3';
             } else {
                 $('#ver').html('v2');
-                serverBase = '/v2';
+                serverBase = (apiPrefix || '') + '/v2';
             }
+            console.log('serverBase set to:', serverBase);
         }
 
 		var tree = [];
